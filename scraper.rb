@@ -41,6 +41,9 @@ class Scraper
   # are about 9 points apart.
   PDF_LINE_TOLERANCE = 3
 
+  # For an application with no description in either list
+  NO_DESCRIPTION = "Development Application"
+
   # An application missing something PlanningAlerts needs is skipped with a
   # warning, but the run stops once there are more than 10 + 20% of good ones
   class BadApplication < StandardError; end
@@ -58,7 +61,7 @@ class Scraper
       puts "Using Australian proxy..."
       @agent.agent.set_proxy(ENV["MORPH_AUSTRALIAN_PROXY"])
     end
-    @records = {}
+    @references = Set.new
     @skipped = 0
   end
 
@@ -68,7 +71,7 @@ class Scraper
     # Second, so its fuller details win for an application in both lists
     scrape_exhibition
     # Doesn't check which records are new, so reports them all as saved
-    puts "", "Finished - saved #{@records.size} records" \
+    puts "", "Finished - saved #{@references.size} records" \
              "#{", skipped #{@skipped} bad applications" if @skipped.positive?}"
   end
 
@@ -218,16 +221,34 @@ class Scraper
     raise BadApplication, "#{reference} has no address" if record["address"].empty?
 
     record["address"] += " NSW"
-    record["description"] = "Development Application" if record["description"].empty?
     record["date_scraped"] = Date.today.to_s
     puts "Storing #{reference} - #{record['address']}"
-    # Saving replaces the whole record, so keep what the other list gave
-    @records[reference] = @records.fetch(reference, {}).merge(record)
-    ScraperWiki.save_sqlite(["council_reference"], @records[reference])
+    ScraperWiki.save_sqlite(["council_reference"], add_to_saved(record))
+    @references << reference
   rescue BadApplication => e
     @skipped += 1
     puts "Skipping bad application: #{e.message}"
-    raise "Too many bad applications: skipped #{@skipped}" if @skipped > 10 + (@records.size / 5.0)
+    raise "Too many bad applications: skipped #{@skipped}" if @skipped > 10 + (@references.size / 5.0)
+  end
+
+  # Saving replaces the whole record, so this keeps what the other list gave,
+  # in this run or an earlier one
+  def add_to_saved(record)
+    saved, record = [saved_record(record["council_reference"]), record].map do |details|
+      details.reject { |_field, value| ["", NO_DESCRIPTION].include?(value) }
+    end
+    merged = saved.merge(record)
+    # A notice's address and description are fuller than the register's. Its
+    # page is taken down once it closes, so info_url does go back to the register.
+    from_register = record["info_url"] == REGISTER_INFO_URL
+    merged.merge!(saved.slice("address", "description")) if from_register && saved.key?("on_notice_to")
+    { "description" => NO_DESCRIPTION }.merge(merged)
+  end
+
+  def saved_record(reference)
+    ScraperWiki.select("* from data where council_reference = ?", [reference]).first.to_h.compact
+  rescue SqliteMagic::NoSuchTable
+    {}
   end
 end
 

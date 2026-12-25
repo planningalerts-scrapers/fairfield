@@ -18,13 +18,19 @@ RSpec.describe Scraper do
   let(:exhibition) { fixture("exhibition.html") }
   let(:notice) { fixture("notice.html") }
   let(:today) { Date.new(2026, 12, 24) }
-  let(:saved) { {} }
+  # What's in the database, by reference
+  let(:saved) do
+    rows = ScraperWiki.select("* from data order by council_reference")
+    rows.to_h { |row| [row["council_reference"], row.compact] }
+  rescue SqliteMagic::NoSuchTable
+    {}
+  end
   let(:requested) { [] }
   let(:submitted) { [] }
 
   before do
     allow(Date).to receive(:today).and_return(today)
-    allow(ScraperWiki).to receive(:save_sqlite) { |_keys, record| saved[record["council_reference"]] = record }
+    ScraperWiki.config = { db: ":memory:" }
     allow_any_instance_of(described_class).to receive(:sleep)
     allow_any_instance_of(Mechanize).to receive(:get) { |agent, url| respond(agent, url) }
     allow_any_instance_of(Mechanize).to receive(:submit) do |agent, form, _button|
@@ -32,6 +38,9 @@ RSpec.describe Scraper do
       html_page(agent, described_class::REGISTERS_URL, registers)
     end
   end
+
+  # So that each example starts with an empty database
+  after { ScraperWiki.close_sqlite }
 
   def fixture(name)
     File.read(File.join(__dir__, "fixtures", name))
@@ -164,6 +173,12 @@ RSpec.describe Scraper do
       )
     end
 
+    it "keeps the register's description when the notice has none" do
+      notice.sub!("Proposal:", "Other:")
+      run
+      expect(saved["DA 9001.1/2026"]["description"]).to eq("Construction of an example childcare centre")
+    end
+
     it "leaves out letters of advice and keeps the council's reference for a review" do
       output = run
       expect(saved.keys).to eq(["DA 9001.1/2026", "DA 9002.1/2026", "Section 8.2 Review - DA 9003.1/2025"])
@@ -181,6 +196,41 @@ RSpec.describe Scraper do
     it "stops when the list is missing" do
       exhibition.sub!("oc-quick-list ", "")
       expect { run }.to raise_error(RuntimeError, /No list of applications found/)
+    end
+  end
+
+  describe "a later run" do
+    let(:register_without_first) { RegisterPdf.build([*second_application, *totals_for(1)]) }
+
+    # The council takes a notice's page down once it closes
+    it "keeps a closed notice's details, but links to the register" do
+      run
+      exhibition.gsub!("DA 9001.1/2026", "DA 9009.1/2026")
+      run
+      expect(saved["DA 9001.1/2026"]).to include(
+        "address" => "1 Example Street, FAIRFIELD NSW",
+        "description" => "Demolition of existing structures and construction of an example childcare centre.",
+        "info_url" => described_class::REGISTER_INFO_URL,
+        "on_notice_from" => "2026-12-07",
+        "on_notice_to" => "2027-01-16"
+      )
+    end
+
+    it "keeps the received date once the register is too old to read" do
+      run
+      pdf.replace(register_without_first)
+      run
+      expect(saved["DA 9001.1/2026"]).to include("date_received" => "2026-11-02", "on_notice_to" => "2027-01-16")
+    end
+
+    it "uses the register's description if the notice had none" do
+      register = pdf.dup
+      notice.sub!("Proposal:", "Other:")
+      pdf.replace(register_without_first)
+      run
+      pdf.replace(register)
+      run
+      expect(saved["DA 9001.1/2026"]["description"]).to eq("Construction of an example childcare centre")
     end
   end
 

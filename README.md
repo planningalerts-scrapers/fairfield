@@ -8,7 +8,7 @@ Issues with this authority are tracked in the shared issue tracker: [planningale
 
 ## How the site is structured
 
-The council publishes two lists, and the scraper reads both. An application in both lists is saved once, with the address, description and link from its exhibition page and the received date from the register.
+The council publishes two lists, and the scraper reads both. An application in both lists is saved once, with the address, description and link from its exhibition page and the received date from the register. The council takes an exhibition page down once it closes. After that, the scraper keeps the other details it saved, but links to the register page while the application is still in the registers it reads.
 
 - **Monthly registers.** The [Development Application Register](https://www.fairfieldcity.nsw.gov.au/Planning-and-Building/Online-tracker-and-registers/Development-Application-Register) page shows <https://bpweb.fairfieldcity.nsw.gov.au/fccdas/> in an iframe. It links to a PDF of the applications received each month, published a few days after the month ends. So an application that isn't exhibited turns up here up to about five weeks after the council receives it.
   - The scraper reads the last two months. The page only lists the current year, so in January and February it submits the page's form to get last year's registers.
@@ -45,4 +45,4 @@ TODO: paste output from the first morph.io run
 
 The total is usually between 50 and 100. The records are saved to `data.sqlite` in the working directory.
 
-An application with no reference or address is skipped with a `Skipping bad application` line, and the total then also says how many were skipped. The run stops with an error once more than 10 + 20% of the saved count have been skipped. An application with no description is described as "Development Application". A date that can't be read is left out with a warning.
+An application with no reference or address is skipped with a `Skipping bad application` line, and the total then also says how many were skipped. The run stops with an error once more than 10 + 20% of the saved count have been skipped. An application with no description in either list is described as "Development Application". A date that can't be read is left out with a warning.
